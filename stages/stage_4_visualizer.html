@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stage 4 - Multi-Agent Visualizer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+  h1 { text-align: center; color: #38bdf8; margin-bottom: 0.5rem; font-size: 2rem; }
+  .subtitle { text-align: center; color: #94a3b8; margin-bottom: 2rem; }
+  .graph { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; margin: 2rem 0; }
+  .row { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; justify-content: center; }
+  .agent { background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 1rem 1.5rem; text-align: center; min-width: 160px; transition: all 0.3s; }
+  .agent.active { border-color: #38bdf8; box-shadow: 0 0 20px rgba(56,189,248,0.3); }
+  .agent.completed { border-color: #22c55e; box-shadow: 0 0 20px rgba(34,197,94,0.3); }
+  .agent-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+  .agent-name { font-weight: 600; color: #e2e8f0; }
+  .agent-status { font-size: 0.8rem; color: #64748b; margin-top: 0.25rem; }
+  .arrow { color: #475569; font-size: 1.5rem; }
+  .parallel-box { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+  .parallel-label { color: #64748b; font-size: 0.8rem; }
+  .controls { display: flex; gap: 1rem; justify-content: center; margin: 2rem 0; }
+  button { background: #38bdf8; color: #0f172a; border: none; padding: 0.75rem 2rem; border-radius: 8px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+  button:hover { background: #7dd3fc; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .log { background: #1e293b; border-radius: 8px; padding: 1rem; margin-top: 2rem; max-height: 300px; overflow-y: auto; }
+  .log-entry { padding: 0.25rem 0; color: #94a3b8; font-family: monospace; font-size: 0.85rem; }
+  .log-entry.info { color: #38bdf8; }
+  .log-entry.success { color: #22c55e; }
+  .log-entry.error { color: #ef4444; }
+  .result-box { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1rem; margin-top: 1rem; display: none; }
+  .result-box h3 { color: #38bdf8; margin-bottom: 0.5rem; }
+  .result-box pre { white-space: pre-wrap; color: #cbd5e1; font-size: 0.9rem; line-height: 1.5; }
+  .question-input { width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1rem; color: #e2e8f0; font-size: 1rem; margin-bottom: 1rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Multi-Agent System Visualizer</h1>
+  <p class="subtitle">Stage 4: In-Process Multi-Agent với LangGraph</p>
+
+  <textarea class="question-input" id="question" rows="2" placeholder="Nhập câu hỏi pháp lý...">If a company breaks a contract and avoids taxes, what are the legal and regulatory consequences?</textarea>
+
+  <div class="graph" id="graph">
+    <div class="row">
+      <div class="agent" id="agent-start"><div class="agent-icon">📝</div><div class="agent-name">Start</div><div class="agent-status">Chờ</div></div>
+      <span class="arrow">→</span>
+      <div class="agent" id="agent-law"><div class="agent-icon">⚖️</div><div class="agent-name">Law Agent</div><div class="agent-status">Chờ</div></div>
+      <span class="arrow">→</span>
+      <div class="agent" id="agent-route"><div class="agent-icon">🔀</div><div class="agent-name">Router</div><div class="agent-status">Chờ</div></div>
+    </div>
+    <div class="row">
+      <span class="arrow" style="visibility:hidden">←</span>
+      <div class="parallel-box">
+        <div class="parallel-label">▼ Parallel Dispatch ▼</div>
+        <div class="row">
+          <div class="agent" id="agent-tax"><div class="agent-icon">💰</div><div class="agent-name">Tax Agent</div><div class="agent-status">Chờ</div></div>
+          <div class="agent" id="agent-compliance"><div class="agent-icon">✅</div><div class="agent-name">Compliance Agent</div><div class="agent-status">Chờ</div></div>
+        </div>
+      </div>
+      <span class="arrow">→</span>
+    </div>
+    <div class="row">
+      <div class="agent" id="agent-aggregate"><div class="agent-icon">📊</div><div class="agent-name">Aggregator</div><div class="agent-status">Chờ</div></div>
+      <span class="arrow">→</span>
+      <div class="agent" id="agent-end"><div class="agent-icon">✅</div><div class="agent-name">Complete</div><div class="agent-status">Chờ</div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="btn-start" onclick="runSimulation()">▶ Chạy Mô Phỏng</button>
+    <button id="btn-reset" onclick="resetAll()" disabled>↺ Reset</button>
+  </div>
+
+  <div class="result-box" id="result-box">
+    <h3>Kết Quả Cuối Cùng</h3>
+    <pre id="result-content"></pre>
+  </div>
+
+  <div class="log" id="log">
+    <div class="log-entry">Sẵn sàng. Nhấn "Chạy Mô Phỏng" để bắt đầu.</div>
+  </div>
+</div>
+
+<script>
+const agents = ['start', 'law', 'route', 'tax', 'compliance', 'aggregate', 'end'];
+const logEl = document.getElementById('log');
+let timeoutId = null;
+
+function setStatus(id, status, cls) {
+  const el = document.getElementById('agent-' + id);
+  el.className = 'agent';
+  if (cls) el.classList.add(cls);
+  el.querySelector('.agent-status').textContent = status;
+}
+
+function log(msg, type = '') {
+  const entry = document.createElement('div');
+  entry.className = 'log-entry ' + type;
+  entry.textContent = '> ' + new Date().toLocaleTimeString() + ' - ' + msg;
+  logEl.appendChild(entry);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runSimulation() {
+  document.getElementById('btn-start').disabled = true;
+  document.getElementById('btn-reset').disabled = false;
+  document.getElementById('result-box').style.display = 'none';
+  resetAll();
+
+  const question = document.getElementById('question').value;
+  log('Bắt đầu xử lý câu hỏi...', 'info');
+  log(`Câu hỏi: "${question}"`, 'info');
+
+  // Step 1: Start
+  setStatus('start', 'Đang chạy...', 'active');
+  log('Phân tích câu hỏi...');
+  await sleep(800);
+  setStatus('start', 'Hoàn thành', 'completed');
+  log('Phân tích hoàn tất.', 'success');
+
+  // Step 2: Law Agent
+  setStatus('law', 'Đang phân tích...', 'active');
+  log('Law Agent: Đang phân tích khía cạnh pháp lý...');
+  await sleep(1500);
+  setStatus('law', 'Hoàn thành', 'completed');
+  log('Law Agent: Phân tích pháp lý hoàn tất.', 'success');
+
+  // Step 3: Router
+  setStatus('route', 'Đang routing...', 'active');
+  log('Router: Quyết định specialists cần gọi...');
+  await sleep(500);
+  setStatus('route', 'Hoàn thành', 'completed');
+  log('Router: Cần Tax + Compliance agents.', 'info');
+
+  // Step 4: Parallel agents
+  setStatus('tax', 'Đang xử lý...', 'active');
+  setStatus('compliance', 'Đang xử lý...', 'active');
+  log('Tax Agent: Đang phân tích khía cạnh thuế... (parallel)', 'info');
+  log('Compliance Agent: Đang phân tích tuân thủ... (parallel)', 'info');
+  await sleep(2000);
+  setStatus('tax', 'Hoàn thành', 'completed');
+  setStatus('compliance', 'Hoàn thành', 'completed');
+  log('Tax Agent: Phân tích thuế hoàn tất.', 'success');
+  log('Compliance Agent: Phân tích tuân thủ hoàn tất.', 'success');
+
+  // Step 5: Aggregate
+  setStatus('aggregate', 'Đang tổng hợp...', 'active');
+  log('Aggregator: Đang tổng hợp kết quả...');
+  await sleep(1000);
+  setStatus('aggregate', 'Hoàn thành', 'completed');
+  log('Aggregator: Tổng hợp hoàn tất.', 'success');
+
+  // Step 6: Complete
+  setStatus('end', 'Hoàn thành', 'completed');
+  log('✅ Hệ thống xử lý xong!', 'success');
+  log('Tổng thời gian: ~5.8 giây (mô phỏng)', 'info');
+
+  document.getElementById('result-box').style.display = 'block';
+  document.getElementById('result-content').textContent =
+    `📋 PHÂN TÍCH PHÁP LÝ:\n` +
+    `- Breach of contract triggers UCC Article 2 remedies\n` +
+    `- Expectation damages, consequential damages (Hadley v. Baxendale)\n` +
+    `- Statute of limitations: 4 years (UCC § 2-725)\n\n` +
+    `💰 PHÂN TÍCH THUẾ:\n` +
+    `- Tax evasion (26 U.S.C. § 7201): felony, up to $250K fine, 5 years\n` +
+    `- Civil fraud penalty: 75% of underpayment (IRC § 6663)\n` +
+    `- FBAR/FATCA penalties for offshore accounts\n\n` +
+    `✅ PHÂN TÍCH TUÂN THỦ:\n` +
+    `- SEC enforcement for financial misreporting\n` +
+    `- SOX compliance obligations\n` +
+    `- FCPA anti-bribery provisions if international\n\n` +
+    `📊 KẾT LUẬN:\n` +
+    `Company faces civil and potential criminal liability across multiple jurisdictions. ` +
+    `Consult licensed attorneys for specific legal advice.`;
+
+  document.getElementById('btn-start').disabled = false;
+}
+
+function resetAll() {
+  agents.forEach(id => {
+    setStatus(id, 'Chờ', null);
+  });
+  logEl.innerHTML = '<div class="log-entry">Đã reset. Sẵn sàng chạy lại.</div>';
+  document.getElementById('result-box').style.display = 'none';
+}
+</script>
+</body>
+</html>
